@@ -159,6 +159,11 @@ const elseB64 = await page.evaluate(() => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Audience', 'Intro copy'], ['PGT', 'TEST accommodation copy']]), 'Accommodation');
   return XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
 });
+// a PG-only tab opened while the import window says UG + PG is switched back to PG
+await page.evaluate(() => { document.querySelector('#mxLevel').value = 'both'; });
+await page.setInputFiles('#mxFile', { name: 'PG only.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(elseB64, 'base64') });
+await page.waitForTimeout(500);
+check('Matrix: a PG-only tab imports as PG even if the email open before was UG + PG', await page.evaluate(() => document.querySelector('#mxLevel').value) === 'pg');
 await page.evaluate(() => { document.querySelector('#mxLevel').value = 'pg'; });
 await page.setInputFiles('#mxFile', { name: 'Else test.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(elseB64, 'base64') });
 await page.waitForTimeout(500);

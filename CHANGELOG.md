@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1 · 2026-12-03
+
+- **Matrix import picks UG, PG or UG + PG from the tab's courses.** It used to start from the email that happened to be open, so a PG matrix opened next to a UG + PG email came in as UG + PG. A message says when it switches.
+
 ## 1.9.0 · 2026-12-03
 
 - **“Everyone else” rows in content matrices.** Add a row called *Everyone else* (or *All other courses*, *General*, or just *PGT* / *UG*) and its copy becomes the version for contacts whose course or region isn't in the matrix, or is blank.

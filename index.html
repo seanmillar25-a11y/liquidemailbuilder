@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.9.0';
+const APP_VERSION='1.9.1';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -2601,7 +2601,8 @@ function mxDetectLevel(vals,sh,userLevel){
 function mxGeneralRow(a){return /^(everyone( else)?|everybody( else)?|all( others?)?( courses| students| contacts| programmes| regions)?|any other( course| programme)?|others?( courses| programmes)?|general|generic|default|fallback|pgt?|ug|postgraduate( taught)?|undergraduate)$/i.test(String(a).replace(/[^a-z ]/gi,' ').replace(/\s+/g,' ').trim());}
 function mxTabVals(){const ai=+$('#mxAud').value;return MX.rows.slice(MX.hr).map(r=>String(r[ai]||'').replace(/\uFEFF/g,'').trim()).filter(Boolean);}
 // one tab with both UG and PG courses: switch the import to UG + PG
-function mxAutoBoth(){if(MX&&MX.rows&&MX.mode==='course'&&$('#mxLevel').value!=='both'&&mxDetectLevel(mxTabVals(),$('#mxSheet').value,$('#mxLevel').value)==='both'){$('#mxLevel').value='both';mxMap();}}
+// a tab's courses decide UG, PG or UG + PG (not the email that happens to be open)
+function mxAutoBoth(){if(!MX||!MX.rows||MX.mode!=='course')return;const was=$('#mxLevel').value,lv=mxDetectLevel(mxTabVals(),$('#mxSheet').value,was);if(lv!==was){$('#mxLevel').value=lv;mxMap();toast(`This tab has ${LEVEL_NAME[lv]} courses, so it will import as ${LEVEL_NAME[lv]}`,4000);}}
 async function mxImportAll(){
   if(!MX||!MX.wb){toast('Choose a matrix file first');return;}
   const {emails,lines}=mxCollectAll();
