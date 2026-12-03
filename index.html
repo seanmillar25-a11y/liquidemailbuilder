@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.10.0';
+const APP_VERSION='1.10.1';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -1134,19 +1134,8 @@ function generate(){
   if(needCourse){
     L.push(`{%- comment -%} ===== Course matching: one keyword rule per course, checked in this order ===== {%- endcomment -%}`);
     const both=state.level==='both';
-    const intl=`{%- if raw_course == blank -%}{%- capture raw_course -%}{{- contact.course_of_interest_pgt_international | strip -}}{%- endcapture -%}{%- endif -%}`;
-    if(both){
-      L.push(`{%- comment -%} UG and PG courses: the UG course field is used if it has a value, otherwise the PG one {%- endcomment -%}`);
-      L.push(`{%- capture course_level -%}ug{%- endcapture -%}`);
-      L.push(`{%- capture raw_course -%}{{- ${FIELDS.ug} | strip -}}{%- endcapture -%}`);
-      L.push(`{%- if raw_course == blank -%}{%- capture course_level -%}pg{%- endcapture -%}{%- capture raw_course -%}{{- ${FIELDS.pg} | strip -}}{%- endcapture -%}{%- endif -%}`);
-      L.push(intl);
-    } else {
-      L.push(`{%- capture raw_course -%}{{- ${FIELDS[state.level]} | strip -}}{%- endcapture -%}`);
-      if(state.level==='pg') L.push(intl);
-    }
-    L.push(`{%- capture course -%}{{- raw_course | downcase | replace: '&', 'and' | replace: '–', '-' | replace: '—', '-' -}}{%- endcapture -%}`);
-    L.push(`{%- capture course_key -%}other{%- endcapture -%}`);
+    const INTL='contact.course_of_interest_pgt_international';
+    const read=f=>L.push(`{%- capture course -%}{{- ${f} | strip | downcase | replace: '&', 'and' | replace: '–', '-' | replace: '—', '-' -}}{%- endcapture -%}`);
     const chain=idx=>{
       idx.forEach((i,n)=>{
         const it=C.items[i];
@@ -1155,11 +1144,21 @@ function generate(){
       });
       if(idx.length) L.push(`{%- endif -%}`);
     };
-    if(both){
-      L.push(`{%- if course_level == 'ug' -%}`);chain(C.order.filter(i=>C.items[i].lvl==='ug'));
-      L.push(`{%- else -%}`);chain(C.order.filter(i=>C.items[i].lvl==='pg'));
+    // PG: try the main PGT field; if it doesn't match a course (empty, or holding Gecko's hidden characters), try PGT International
+    const pgChain=idx=>{
+      read(FIELDS.pg); chain(idx);
+      L.push(`{%- if course_key == 'other' -%}{%- comment -%} No match in the PGT field, so try the PGT International field {%- endcomment -%}`);
+      read(INTL); chain(idx);
       L.push(`{%- endif -%}`);
-    } else chain(C.order);
+    };
+    L.push(`{%- capture course_key -%}other{%- endcapture -%}`);
+    if(both){
+      L.push(`{%- comment -%} UG and PG courses: the UG course field first, then (if no UG course matched) the PG fields {%- endcomment -%}`);
+      read(FIELDS.ug);chain(C.order.filter(i=>C.items[i].lvl==='ug'));
+      L.push(`{%- if course_key == 'other' -%}`);pgChain(C.order.filter(i=>C.items[i].lvl==='pg'));
+      L.push(`{%- endif -%}`);
+    } else if(state.level==='pg') pgChain(C.order);
+    else { read(FIELDS.ug); chain(C.order); }
     L.push('');
   }
   if(needDom){
@@ -2834,8 +2833,11 @@ async function selfTest(){
         sp.variants=C.items.map(i=>({targets:[i.key],content:{text:'KEY='+i.key}}));sp.fallback={hide:false,content:{text:'KEY=other'}};
         const code=generate();const bad=[];
         try{for(const i of C.items){const o=await eng.parseAndRender(code,{contact:{course_of_interest_pgt_international:i.name}});if(!o.includes('KEY='+i.key+'<'))bad.push(i.name);}
-          const both=await eng.parseAndRender(code,{contact:{course_of_interest_pgt:C.items[0].name,course_of_interest_pgt_international:C.items[1].name}});if(!both.includes('KEY='+C.items[0].key+'<'))bad.push('main field first');}catch(e){bad.push(String(e.message||e));}
-        add('Liquid','PG emails match every course from the PGT International field when the main PGT field is empty',!bad.length,esc(bad.join(', ')));
+          const both=await eng.parseAndRender(code,{contact:{course_of_interest_pgt:C.items[0].name,course_of_interest_pgt_international:C.items[1].name}});if(!both.includes('KEY='+C.items[0].key+'<'))bad.push('main field first');
+          {const civ=C.items.find(i=>/^civil engineering/i.test(i.name));const o=await eng.parseAndRender(code,{contact:{course_of_interest_ug:'Psychology with Development and Education BSc (Hons)',course_of_interest_pgt:'\u2014',course_of_interest_pgt_international:civ.name}});if(!o.includes('KEY='+civ.key+'<'))bad.push('UG filled, PGT showing a dash, International Civil Engineering');}
+          if(/blank/.test(code.replace(/\{%-? comment[\s\S]*?endcomment -?%\}/g,'')))bad.push('code still relies on blank');
+          for(const junk of ['\u200b','\u00a0','\ufeff','Please select']){const o=await eng.parseAndRender(code,{contact:{course_of_interest_pgt:junk,course_of_interest_pgt_international:C.items[2].name}});if(!o.includes('KEY='+C.items[2].key+'<'))bad.push('main field holding '+JSON.stringify(junk));}}catch(e){bad.push(String(e.message||e));}
+        add('Liquid','PG emails match every course from the PGT International field when the main PGT field is empty or holds hidden characters',!bad.length,esc(bad.join(', ')));
         state=clone(saved);
       }
       // UG + PG in one email: each contact matched against their own list, including same-name courses

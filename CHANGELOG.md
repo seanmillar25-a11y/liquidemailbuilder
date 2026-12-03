@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1 · 2026-12-03
+
+- **PG emails now try the PGT International field whenever the main PGT field doesn't match a course**, not only when it's empty. For international contacts Gecko's main PGT field can look empty but hold a hidden character, so templates from 1.10.0 never moved on to the International field and the course sections were missing. Templates also no longer use Liquid's `blank` check anywhere, in case Gecko doesn't support it. UG + PG emails use the same rule: UG field first, then the PG fields if no UG course matched. Copy your PG emails into Gecko again.
+
 ## 1.10.0 · 2026-12-03
 
 - **PG emails now always read the PGT International course field too.** International enquirers have their course in *Course of interest PGT International*, not the main PGT field. Templates only used that field if a setting was switched on, and it was off by default, so international contacts got emails with the course sections missing. Every PG template now uses the main PGT field and, when that's empty, the International one. Copy your PG emails into Gecko again to pick this up.
