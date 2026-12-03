@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1 · 2026-12-03
+
+- **Checks now catch an empty “Everyone else” version too.** A course block whose “Everyone else” version is blank shows nothing to contacts without a matching course, exactly like a hidden one. The missing-sections warning now covers both.
+- Checks warn when a UG + PG email only has courses from one list, and suggest switching it to UG or PG.
+
 ## 1.8.0 · 2026-12-03
 
 - **UG + PG emails.** A third option next to UG and PG at the top, for one email that goes to both undergraduate and postgraduate contacts. The email uses the contact's UG course if they have one, otherwise their PG course. Each list keeps its own matching rules, so courses with the same name at both levels (Computer Games Technology BSc and MSc) don't get mixed up.
