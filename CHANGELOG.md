@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 · 2026-12-03
+
+- **Checks now warn about missing sections.** If a block varies by course and is hidden for everyone else, anyone whose course field is blank, or holds a course that isn't on the list, gets the email with that section missing. Checks used to mention this quietly as a note. It's now a warning that names the blocks, and the list of courses with no version is a warning too.
+
 ## 1.7.0 · 2026-11-25
 
 - **Phone view.** Switch between Desktop and Phone at the top to see the email about 375px wide, the way most people read it. Image + text rows stack as they would on a phone. Still do a Gecko test send to check it on a real phone.

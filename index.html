@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.7.0';
+const APP_VERSION='1.7.1';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -1682,7 +1682,7 @@ function collectChecks(){
     if(b.mode==='course'){
       const rest=C.live.filter(i=>!used.has(i.key));
       const what=sp.fallback.hide?'see nothing for this block':'get the “Everyone else” version';
-      if(rest.length&&sp.variants.length) add('info',`${t}: ${rest.length} of ${C.live.length} running courses ${what}.<div class="list">${rest.map(r=>esc(r.name)).join(' · ')}</div>`);
+      if(rest.length&&sp.variants.length) add(sp.fallback.hide?'warn':'info',`${t}: ${rest.length} of ${C.live.length} running courses ${what}.<div class="list">${rest.map(r=>esc(r.name)).join(' · ')}</div>`);
       else if(!rest.length) add('ok',`${t}: every course has its own version.`);
     } else {
       const rest=G.filter(g=>!used.has(g.key));
@@ -1691,6 +1691,8 @@ function collectChecks(){
     if(!sp.fallback.hide&&!renderBlockHTML(b.type,sp.fallback.content,{liquid:true})) add('warn',`${t}: the “Everyone else” version is empty. Fill it in or tick “Hide for everyone else”.`);
   });
   cur=null;
+  const gone=state.blocks.map((b,i)=>({b,i})).filter(({b})=>(b.mode==='course'||b.mode==='domicile')&&ensureSplit(b,b.mode).variants.length&&ensureSplit(b,b.mode).fallback.hide);
+  if(gone.some(({b})=>b.mode==='course')) add('warn',`<b>Some contacts will get an email with sections missing.</b> These blocks are hidden for everyone else: ${gone.filter(({b})=>b.mode==='course').map(({b,i})=>`${i+1}. ${esc(b.label||TYPE_NAME[b.type])}`).join(', ')}. Anyone whose course field is blank, or holds a course that isn't on the list, sees none of them. Give those blocks an “Everyone else” version (general copy about studying at Abertay works well), or check with “Viewing as: No course”.`);
   if(state.utm&&state.utm.on&&!String(state.utm.campaign||'').trim()) add('warn','<b>Link tracking</b> is on but has no campaign name. The email name is used instead.');
   if(JSON.stringify(state.blocks).includes('{field:response.')) add('info','This email uses <b>response fields</b>, so send it from a form response in Gecko. Contacts emailed directly will see those fields blank.');
   if(!n) add('ok','<b>No problems found.</b> Copy the code into Gecko and do a test send to check it as a few different contacts.');
@@ -2679,6 +2681,18 @@ async function selfTest(){
       const warned=collectChecks().out.some(o=>o.includes('Inboxes only use preview text when it comes first'));
       state=keep;
       add('Preview text','Checks warn when preview text isn’t the first block',warned);
+      {
+        const keep2=state;
+        state=Object.assign(clone(saved),{level:'pg',blocks:[newBlock('text','Intro',{text:'Hello'})]});
+        const b=state.blocks[0]; b.mode='course'; const sp=ensureSplit(b,'course');
+        sp.variants=[{targets:[comp().live[0].key],content:{text:'Course copy'}}]; sp.fallback={hide:true,content:{text:''}};
+        const msg='Some contacts will get an email with sections missing';
+        const hid=collectChecks().out.some(o=>o.includes(msg));
+        sp.fallback={hide:false,content:{text:'General copy'}};
+        const filled=collectChecks().out.some(o=>o.includes(msg));
+        state=keep2;
+        add('Checks','Warns when course blocks are hidden for contacts with no matching course (and not once they have an “Everyone else” version)',hid&&!filled);
+      }
     }
     {
       const e1={name:'One',level:'pg',blocks:[newBlock('text','A',{text:'one'})]},e2={name:'Two',level:'pg',blocks:[newBlock('text','B',{text:'two'})]};
