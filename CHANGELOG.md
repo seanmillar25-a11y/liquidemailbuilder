@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0 · 2026-12-03
+
+- **PG emails now always read the PGT International course field too.** International enquirers have their course in *Course of interest PGT International*, not the main PGT field. Templates only used that field if a setting was switched on, and it was off by default, so international contacts got emails with the course sections missing. Every PG template now uses the main PGT field and, when that's empty, the International one. Copy your PG emails into Gecko again to pick this up.
+
 ## 1.9.1 · 2026-12-03
 
 - **Matrix import picks UG, PG or UG + PG from the tab's courses.** It used to start from the email that happened to be open, so a PG matrix opened next to a UG + PG email came in as UG + PG. A message says when it switches.

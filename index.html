@@ -383,7 +383,7 @@ table.kw th{color:var(--ink3);font-weight:600}
         <div id="kwTable"></div>
       </div>
       <div class="sect">
-        <label style="display:flex;gap:8px;align-items:flex-start;font-size:14px"><input type="checkbox" id="setPgIntl" style="margin-top:3px"><span><b>PG only:</b> if <code>course_of_interest_pgt</code> is empty, use <code>course_of_interest_pgt_international</code> instead. Turn this on if international enquirers fill in the international course field.</span></label>
+        <p style="font-size:14px;margin:0"><b>PG emails</b> read <code>course_of_interest_pgt</code>, and use <code>course_of_interest_pgt_international</code> when that's empty, so international enquirers get their course too.</p><input type="checkbox" id="setPgIntl" hidden>
       </div>
       <div class="sect">
         <h3>Domicile regions</h3>
@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.9.1';
+const APP_VERSION='1.10.0';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -1140,10 +1140,10 @@ function generate(){
       L.push(`{%- capture course_level -%}ug{%- endcapture -%}`);
       L.push(`{%- capture raw_course -%}{{- ${FIELDS.ug} | strip -}}{%- endcapture -%}`);
       L.push(`{%- if raw_course == blank -%}{%- capture course_level -%}pg{%- endcapture -%}{%- capture raw_course -%}{{- ${FIELDS.pg} | strip -}}{%- endcapture -%}{%- endif -%}`);
-      if(state.settings.pgIntl) L.push(intl);
+      L.push(intl);
     } else {
       L.push(`{%- capture raw_course -%}{{- ${FIELDS[state.level]} | strip -}}{%- endcapture -%}`);
-      if(state.level==='pg'&&state.settings.pgIntl) L.push(intl);
+      if(state.level==='pg') L.push(intl);
     }
     L.push(`{%- capture course -%}{{- raw_course | downcase | replace: '&', 'and' | replace: '–', '-' | replace: '—', '-' -}}{%- endcapture -%}`);
     L.push(`{%- capture course_key -%}other{%- endcapture -%}`);
@@ -2826,6 +2826,18 @@ async function selfTest(){
     else{
       const eng=new Lq.Liquid();
       for(const [label,code] of codes){let err='';try{eng.parse(code);}catch(e){err=esc(String(e.message||e));}add('Liquid',`${label}: valid Liquid`,!err,err);}
+      // PG: a course only in the International field still matches
+      {
+        state=Object.assign(clone(saved),{level:'pg',name:'Intl test',blocks:[newBlock('text','Intro',{text:'Hello'})]});
+        state.settings=withDefaults(clone(saved.settings)); state.settings.pgIntl=false;
+        const C=comp(),b=state.blocks[0];b.mode='course';const sp=ensureSplit(b,'course');
+        sp.variants=C.items.map(i=>({targets:[i.key],content:{text:'KEY='+i.key}}));sp.fallback={hide:false,content:{text:'KEY=other'}};
+        const code=generate();const bad=[];
+        try{for(const i of C.items){const o=await eng.parseAndRender(code,{contact:{course_of_interest_pgt_international:i.name}});if(!o.includes('KEY='+i.key+'<'))bad.push(i.name);}
+          const both=await eng.parseAndRender(code,{contact:{course_of_interest_pgt:C.items[0].name,course_of_interest_pgt_international:C.items[1].name}});if(!both.includes('KEY='+C.items[0].key+'<'))bad.push('main field first');}catch(e){bad.push(String(e.message||e));}
+        add('Liquid','PG emails match every course from the PGT International field when the main PGT field is empty',!bad.length,esc(bad.join(', ')));
+        state=clone(saved);
+      }
       // UG + PG in one email: each contact matched against their own list, including same-name courses
       {
         state=Object.assign(clone(saved),{level:'both',name:'Both test',blocks:[newBlock('text','Intro',{text:'Hello'})]});
