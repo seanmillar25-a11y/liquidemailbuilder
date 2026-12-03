@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0 · 2026-12-03
+
+- **“Everyone else” rows in content matrices.** Add a row called *Everyone else* (or *All other courses*, *General*, or just *PGT* / *UG*) and its copy becomes the version for contacts whose course or region isn't in the matrix, or is blank.
+- **Tabs with one row for everyone now import.** A tab whose only row is labelled something like *PGT* used to be skipped by “Import every tab”. It now becomes an email that everyone gets.
+- The import summary warns, tab by tab, when a section has a version for every course but nothing for everyone else, so contacts without a matching course would miss it.
+
 ## 1.8.1 · 2026-12-03
 
 - **Checks now catch an empty “Everyone else” version too.** A course block whose “Everyone else” version is blank shows nothing to contacts without a matching course, exactly like a hidden one. The missing-sections warning now covers both.

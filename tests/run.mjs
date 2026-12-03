@@ -152,6 +152,22 @@ const mixed = await page.evaluate(() => { const st = window.__leb.state; const b
 check('Matrix: a tab with UG and PG courses imports as a UG + PG email', mxLevel === 'both' && mixed.level === 'both' && mixed.targets.length === 4 && mixed.targets.some(k => /-msc$/.test(k)) && mixed.targets.some(k => /hons$/.test(k)), JSON.stringify({ mxLevel, mixed }));
 await page.evaluate(() => document.querySelectorAll('.modal.open, .modal-back.open').forEach(m => m.classList.remove('open')));
 
+// An "Everyone else" row becomes the fallback, and a tab with only a "PGT" row still imports (test copy only)
+const elseB64 = await page.evaluate(() => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Programme', 'Intro copy'], ['Cyber Law and Ethics MSc', 'TEST cyber copy'], ['Fintech MSc', 'TEST fintech copy'], ['Everyone else', 'TEST general copy']]), 'Course');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Audience', 'Intro copy'], ['PGT', 'TEST accommodation copy']]), 'Accommodation');
+  return XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+});
+await page.evaluate(() => { document.querySelector('#mxLevel').value = 'pg'; });
+await page.setInputFiles('#mxFile', { name: 'Else test.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(elseB64, 'base64') });
+await page.waitForTimeout(500);
+await page.evaluate(() => document.querySelector('#mxAll').click());
+await page.waitForTimeout(600);
+const elseRes = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('leb.seqs') || '[]'); const sq = s[s.length - 1]; return sq.emails.map(e => { const em = e.data || e.email || e; const b = em.blocks.find(x => /Intro/i.test(x.label)); return { name: em.name, mode: b && b.mode, fb: b && b.mode !== 'all' ? b.split[b.mode].fallback.content.text : b && b.content.text }; }); });
+check('Matrix: an “Everyone else” row is used for everyone else, and a tab with only a “PGT” row still imports', elseRes.length === 2 && elseRes[0].mode === 'course' && elseRes[0].fb === 'TEST general copy' && elseRes[1].mode === 'all' && elseRes[1].fb === 'TEST accommodation copy', JSON.stringify(elseRes));
+await page.evaluate(() => document.querySelectorAll('.modal.open, .modal-back.open').forEach(m => m.classList.remove('open')));
+
 const code = await page.evaluate(() => window.__leb.generate());
 check('Generated code includes the Gecko email shell', code.includes('class="row-content"') && code.trim().endsWith('</html>'));
 const verOk = await page.evaluate(async () => (await (await fetch('version.json')).json()).version === window.__leb.version);

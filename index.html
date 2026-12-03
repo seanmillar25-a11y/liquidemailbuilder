@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.8.1';
+const APP_VERSION='1.9.0';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -2477,7 +2477,7 @@ function mxMap(){
   MX.mode=isDom?'domicile':'course';
   const lvl=$('#mxLevel').value;
   const C=coursesFor(lvl,state.settings);
-  const unmatched=isDom?vals.filter(v=>!domTargetsFor(v,G).length):vals.filter(v=>!classifyCourse(v,C));
+  const unmatched=vals.filter(v=>!mxGeneralRow(v)&&(isDom?!domTargetsFor(v,G).length:!classifyCourse(v,C)));
   $('#mxSummary').innerHTML=`${vals.length} rows · branching by <b>${isDom?'domicile':'course'}</b>`+(unmatched.length?` · <span style="color:var(--warn)">${unmatched.length} row(s) don't match your ${isDom?'regions':LEVEL_NAME[lvl]+' course list'}: ${unmatched.slice(0,6).map(esc).join(', ')}${unmatched.length>6?'…':''}</span>`:' · all rows matched');
 }
 function mxImport(opts){
@@ -2495,15 +2495,16 @@ function mxImport(opts){
     curBtn.cols[f]=k;
   });
   // rows -> targets
-  const rows=[];const unmatched=[];
+  const rows=[];const unmatched=[];let general=null;
   MX.rows.slice(MX.hr).forEach(r=>{
     const a=String(r[ai]||'').replace(/﻿/g,'').trim(); if(!a) return;
+    if(mxGeneralRow(a)){if(!general)general={name:a,targets:[],r};return;}
     const targets=MX.mode==='domicile'?domTargetsFor(a,G):[classifyCourse(a,C)].filter(Boolean);
     if(!targets.length){unmatched.push(a);return;}
     rows.push({name:a,targets,r});
   });
   if(unmatched.length) report.push(`${unmatched.length} row(s) didn't match and were skipped: ${unmatched.map(esc).join(', ')}. Add them to the course list, or add variations by hand.`);
-  const blocks=[];
+  const blocks=[];const noElse=[];
   if($('#mxGreet').checked) blocks.push(newBlock('heading','Greeting',{text:'Hi {first_name},'}));
   units.forEach(u=>{
     const contentFor=row=>{
@@ -2513,30 +2514,35 @@ function mxImport(opts){
       return {text:convertShorthand(g(u.cols.text),row.name).replace(u.type==='heading'?/^\*\*([\s\S]*)\*\*$/:/$^/,'$1')};
     };
     const items=rows.map(row=>({row,c:contentFor(row),key:''})); items.forEach(x=>x.key=JSON.stringify(x.c));
+    const gi=general?{c:contentFor(general)}:null; if(gi)gi.key=JSON.stringify(gi.c);
     const empty=c=>u.type==='button'?!String(c.url||'').trim()&&!String(c.prompt||'').trim():u.type==='image'?!String(c.src||'').trim():!String(c.text||'').trim();
-    if(items.every(x=>empty(x.c))) return;
+    if(items.every(x=>empty(x.c))&&(!gi||empty(gi.c))) return;
     const b=newBlock(u.type,u.label);
-    const distinct=[...new Set(items.map(x=>x.key))];
-    if(distinct.length<=1){b.content=items[0]?items[0].c:blankContent[u.type]();blocks.push(b);return;}
+    const distinct=[...new Set([...items.map(x=>x.key),...(gi?[gi.key]:[])])];
+    if(distinct.length<=1){b.content=(items[0]||gi)?(items[0]||gi).c:blankContent[u.type]();blocks.push(b);return;}
     b.mode=MX.mode;const sp=ensureSplit(b,b.mode);
     let fbKey=null;
-    if(MX.mode==='domicile'){const intl=items.find(x=>x.row.targets.includes('international'));if(intl)fbKey=intl.key;}
+    if(gi&&!empty(gi.c)) fbKey=gi.key;
+    else if(MX.mode==='domicile'){const intl=items.find(x=>x.row.targets.includes('international'));if(intl)fbKey=intl.key;}
     else{const cnt={};items.forEach(x=>cnt[x.key]=(cnt[x.key]||0)+1);const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(top&&top[1]>=2)fbKey=top[0];}
     sp.fallback={hide:false,content:fbKey?JSON.parse(fbKey):blankContent[u.type]()};
+    if(!fbKey) noElse.push(u.label);
     const groups=new Map();
     items.forEach(x=>{if(x.key===fbKey)return;if(!groups.has(x.key))groups.set(x.key,{c:x.c,t:[]});groups.get(x.key).t.push(...x.row.targets.filter(t=>t!=='international'||MX.mode!=='domicile'));});
     groups.forEach(g=>sp.variants.push(variant([...new Set(g.t)],g.c)));
     blocks.push(b);
   });
   if($('#mxSignoff').checked) blocks.push(newBlock('text','Sign-off',{text:'All the best,\nThe Abertay Team'}));
+  if(noElse.length) report.push(`<b>Some sections will be missing for some contacts.</b> ${noElse.map(esc).join(', ')} ${noElse.length>1?'have':'has'} a different version for every ${MX.mode==='domicile'?'region':'course'} and nothing for everyone else, so contacts whose ${MX.mode==='domicile'?'region':'course'} isn't in the matrix (or is blank) get no text there. Add a row called <b>Everyone else</b> to the matrix with general copy, or fill in the “Everyone else” version of each block.`);
+  if(general) report.push(`The “${esc(general.name)}” row was used as the “Everyone else” version.`);
   const imgs=units.filter(u=>u.type==='image').length;
   units.filter(u=>u.multi).forEach(u=>report.push(`“${esc(u.label)}” had several image addresses in one cell, so only the first was used.`));
   const skipped=MX.headers.filter((hd,k)=>hd&&k!==ai&&MX.map[k]==='ignore');
   if(skipped.length) report.push(`Not used: ${skipped.map(esc).join(', ')}. Gecko's template already adds the banner, so header images are skipped. Change any of these in the column list if you need them.`);
   if(imgs) report.push('Images were added where their column sits in the matrix. Drag them into place, and add alt text (the Checks tab lists what\'s missing).');
-  report.unshift(`Imported ${rows.length} rows from “${esc($('#mxSheet').value)}” into ${blocks.length} blocks. Links and bold text from the matrix shorthand were converted, so check the linked words in each block.`);
+  report.unshift(`Imported ${rows.length+(general?1:0)} rows from “${esc($('#mxSheet').value)}” into ${blocks.length} blocks. Links and bold text from the matrix shorthand were converted, so check the linked words in each block.`);
   const email={name:$('#mxSheet').value,level:lvl,settings:clone(state.settings),blocks};
-  if(opts&&opts.collect) return {email,report,rows:rows.length,unmatched};
+  if(opts&&opts.collect) return {email,report,rows:rows.length+(general?1:0),unmatched,noElse};
   adoptEmail(email);
   viewer.course='';fillTestSelectors();renderBuilder();closeModal($('#matrixModal'));
   showReport(report,'Matrix imported');
@@ -2572,9 +2578,9 @@ function mxCollectAll(){
     let r=null;try{r=mxImport({collect:true});}catch(e){console.error(e);}
     $('#mxLevel').value=userLevel;
     const extra=($('#mxGreet').checked?1:0)+($('#mxSignoff').checked?1:0);
-    if(!r||!r.rows||r.email.blocks.length<=extra){lines.push(`<b>${esc(sh)}</b>: no email content found, so it was skipped`);continue;}
+    if(!r||r.email.blocks.length<=extra){lines.push(`<b>${esc(sh)}</b>: no email content found, so it was skipped`);continue;}
     emails.push(r.email);
-    lines.push(`<b>${emails.length}. ${esc(sh)}</b>: ${r.rows} rows${lvlNote}, ${r.email.blocks.length} blocks${r.unmatched.length?` · ${r.unmatched.length} row(s) didn't match: ${r.unmatched.map(esc).join(', ')}`:''}`);
+    lines.push(`<b>${emails.length}. ${esc(sh)}</b>: ${r.rows} rows${lvlNote}, ${r.email.blocks.length} blocks${r.unmatched.length?` · ${r.unmatched.length} row(s) didn't match: ${r.unmatched.map(esc).join(', ')}`:''}${r.noElse&&r.noElse.length?` · <span style="color:var(--warn)">no “Everyone else” version for ${r.noElse.map(esc).join(', ')}, so contacts without a matching ${MX.mode==='domicile'?'region':'course'} will miss ${r.noElse.length>1?'those sections':'that section'}</span>`:''}`);
   }
   return {emails,lines};
 }
@@ -2591,6 +2597,8 @@ function mxDetectLevel(vals,sh,userLevel){
       const mixed=(uOnly>=2&&pOnly>=2)||(userLevel==='both'&&uOnly>=1&&pOnly>=1);
       return mixed?'both':su===sp?(hint||userLevel):(sp>su?'pg':'ug');
 }
+// a matrix row meant for everyone: "Everyone else", "All other courses", "General", or just the level ("PGT")
+function mxGeneralRow(a){return /^(everyone( else)?|everybody( else)?|all( others?)?( courses| students| contacts| programmes| regions)?|any other( course| programme)?|others?( courses| programmes)?|general|generic|default|fallback|pgt?|ug|postgraduate( taught)?|undergraduate)$/i.test(String(a).replace(/[^a-z ]/gi,' ').replace(/\s+/g,' ').trim());}
 function mxTabVals(){const ai=+$('#mxAud').value;return MX.rows.slice(MX.hr).map(r=>String(r[ai]||'').replace(/\uFEFF/g,'').trim()).filter(Boolean);}
 // one tab with both UG and PG courses: switch the import to UG + PG
 function mxAutoBoth(){if(MX&&MX.rows&&MX.mode==='course'&&$('#mxLevel').value!=='both'&&mxDetectLevel(mxTabVals(),$('#mxSheet').value,$('#mxLevel').value)==='both'){$('#mxLevel').value='both';mxMap();}}
