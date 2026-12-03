@@ -135,6 +135,23 @@ await page.setInputFiles('#restoreFile', backupPath);
 await page.waitForTimeout(400);
 check('Restore: saved emails come back', await page.evaluate(() => !!JSON.parse(localStorage.getItem('leb.library') || '{}')['Backup test']));
 
+// A matrix tab with UG and PG courses becomes a UG + PG email (test copy only)
+const mixedB64 = await page.evaluate(async () => {
+  if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'vendor/xlsx.full.min.js'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); });
+  const rows = [['Programme', 'Intro copy'], ['Psychology', 'TEST UG psychology copy'], ['Accounting and Finance', 'TEST UG accounting copy'], ['Cyber Law and Ethics MSc', 'TEST PG cyber law copy'], ['Fintech MSc', 'TEST PG fintech copy']];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Email 1');
+  return XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+});
+await page.evaluate(() => { document.querySelector('#mxLevel').value = 'ug'; });
+await page.setInputFiles('#mxFile', { name: 'Mixed test.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(mixedB64, 'base64') });
+await page.waitForFunction(() => !document.querySelector('#mxBody').hidden, null, { timeout: 5000 }).catch(() => {});
+const mxLevel = await page.evaluate(() => document.querySelector('#mxLevel').value);
+await page.evaluate(() => document.querySelector('#mxGo').click());
+await page.waitForTimeout(400);
+const mixed = await page.evaluate(() => { const st = window.__leb.state; const b = st.blocks.find(x => x.mode === 'course'); return { level: st.level, targets: b ? b.split.course.variants.flatMap(v => v.targets) : [] }; });
+check('Matrix: a tab with UG and PG courses imports as a UG + PG email', mxLevel === 'both' && mixed.level === 'both' && mixed.targets.length === 4 && mixed.targets.some(k => /-msc$/.test(k)) && mixed.targets.some(k => /hons$/.test(k)), JSON.stringify({ mxLevel, mixed }));
+await page.evaluate(() => document.querySelectorAll('.modal.open, .modal-back.open').forEach(m => m.classList.remove('open')));
+
 const code = await page.evaluate(() => window.__leb.generate());
 check('Generated code includes the Gecko email shell', code.includes('class="row-content"') && code.trim().endsWith('</html>'));
 const verOk = await page.evaluate(async () => (await (await fetch('version.json')).json()).version === window.__leb.version);

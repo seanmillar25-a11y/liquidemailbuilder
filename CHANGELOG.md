@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0 · 2026-12-03
+
+- **UG + PG emails.** A third option next to UG and PG at the top, for one email that goes to both undergraduate and postgraduate contacts. The email uses the contact's UG course if they have one, otherwise their PG course. Each list keeps its own matching rules, so courses with the same name at both levels (Computer Games Technology BSc and MSc) don't get mixed up.
+- **Matrix import spots mixed tabs.** A tab with both UG and PG courses switches the import to UG + PG by itself, including when importing every tab. You can also pick UG + PG in the import window.
+- When an email is UG + PG, Team lists & settings shows both course lists. To edit one, switch the email to UG or PG first.
+
 ## 1.7.2 · 2026-12-03
 
 - **UG courses in a PG email (or the other way round) are now obvious.** If an email is switched between UG and PG after its courses were picked, those courses are labelled, e.g. “Law with Criminology LLB (Hons) (UG course)”, and Checks explains they won't match anyone. Before, they showed as code names like “law-with-criminology-llb-hons”.

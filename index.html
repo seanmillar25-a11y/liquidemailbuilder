@@ -282,7 +282,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 <header class="top">
   <div class="logo" title="Liquid Email Builder"><i></i></div>
   <input class="name" id="emailName" placeholder="Untitled email" aria-label="Email name">
-  <div class="lvl" id="levelSeg" title="Which course field this email branches on"><button data-l="ug">UG</button><button data-l="pg">PG</button></div>
+  <div class="lvl" id="levelSeg" title="Which course field this email branches on"><button data-l="ug">UG</button><button data-l="pg">PG</button><button data-l="both" title="Some contacts have a UG course, some a PG course">UG + PG</button></div>
   <div class="spacer"></div>
   <button class="viewer-pill" id="viewerBtn" title="Preview the email as a different contact">
     <span class="eye"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
@@ -501,7 +501,7 @@ table.kw th{color:var(--ink3);font-weight:600}
       <p style="margin-top:0;font-size:14px">Choose a matrix file (.xlsx), then the sheet for the email you're building. Each row becomes a course or domicile variation. Each column becomes a block, or part of a button. The matrix shorthand (<code>{?url?}</code>, <code>{?b?}</code>, <code>*link to:*</code>, <code>(mailto:…)</code>) is converted for you.</p>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <input type="file" id="mxFile" accept=".xlsx,.xlsm,.xls">
-        <label style="font-size:13px">Course list: <select id="mxLevel" style="border:1px solid var(--line2);border-radius:6px;padding:2px 6px"><option value="ug">UG</option><option value="pg">PG</option></select></label>
+        <label style="font-size:13px">Course list: <select id="mxLevel" style="border:1px solid var(--line2);border-radius:6px;padding:2px 6px"><option value="ug">UG</option><option value="pg">PG</option><option value="both">UG + PG</option></select></label>
         <span id="mxStatus" style="font-size:13px;color:var(--ink3)"></span>
       </div>
       <div id="mxBody" hidden style="margin-top:12px">
@@ -532,7 +532,7 @@ table.kw th{color:var(--ink3);font-weight:600}
       <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
         <input type="file" id="importFile" accept=".html,.htm,.txt,.liquid">
         <label style="font-size:13px;display:flex;gap:6px;align-items:center;margin-left:auto">Course list to match against:
-          <select id="importLevel" style="border:1px solid var(--line2);border-radius:6px;padding:2px 6px"><option value="auto">Detect from template</option><option value="ug">UG</option><option value="pg">PG</option></select></label>
+          <select id="importLevel" style="border:1px solid var(--line2);border-radius:6px;padding:2px 6px"><option value="auto">Detect from template</option><option value="ug">UG</option><option value="pg">PG</option><option value="both">UG + PG</option></select></label>
       </div>
     </div>
     <div class="modal-foot">
@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.7.2';
+const APP_VERSION='1.8.0';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -755,7 +755,32 @@ function computeCourses(text){
   const res={items,order,issues,live:items.filter(i=>!i.hidden),byKey:Object.fromEntries(items.map(i=>[i.key,i]))};
   compCache[text]=res; return res;
 }
-function classifyCourse(value,comp){const n=norm(value);if(!n)return null;for(const i of comp.order){if(matchAll(comp.items[i].kws,n))return comp.items[i].key;}return null;}
+function classifyCourse(value,comp){const n=norm(value);if(!n)return null;if(comp.both)return classifyBoth(n,comp);for(const i of comp.order){if(matchAll(comp.items[i].kws,n))return comp.items[i].key;}return null;}
+
+/* UG + PG emails: the two course lists are kept separate (each with its own keyword rules), because some
+   courses share a name across levels (Computer Games Technology BSc and MSc). In the email the UG field is
+   checked first and the PG field is used when it's blank. */
+const LEVEL_NAME={ug:'UG',pg:'PG',both:'UG + PG'};
+const DEGREE_RE=/\s*\(?\b(msc|mba|mprof|mres|mlitt|pgdip|pgcert|bsc|ba|llb|beng|meng|bdes|hons)\b\)?/g;
+function computeBoth(ug,pg){
+  const ck='both\u0001'+ug+'\u0001'+pg; if(compCache[ck]) return compCache[ck];
+  const Cu=computeCourses(ug),Cp=computeCourses(pg),nu=Cu.items.length;
+  const items=[...Cu.items.map(i=>Object.assign({},i,{lvl:'ug'})),...Cp.items.map(i=>Object.assign({},i,{lvl:'pg',key:Cu.byKey[i.key]?i.key+'-pg':i.key}))];
+  const order=[...Cu.order,...Cp.order.map(i=>i+nu)];
+  const res={both:true,items,order,issues:[...Cu.issues,...Cp.issues],live:items.filter(i=>!i.hidden),byKey:Object.fromEntries(items.map(i=>[i.key,i]))};
+  compCache[ck]=res; return res;
+}
+function coursesFor(lv,st){return lv==='both'?computeBoth(st.ugCourses,st.pgCourses):computeCourses(lv==='ug'?st.ugCourses:st.pgCourses);}
+function classifyBoth(n,C){
+  const run=lv=>{for(const i of C.order){const it=C.items[i];if(it.lvl===lv&&matchAll(it.kws,n))return it;}return null;};
+  const exact=C.items.find(i=>i.norm===n); if(exact) return exact.key;
+  const hint=/\b(msc|mba|mprof|mres|mlitt|pgdip|pgcert)\b/.test(n)?'pg':/\b(bsc|ba|llb|beng|meng|bdes|hons)\b/.test(n)?'ug':null;
+  if(hint){const it=run(hint);if(it)return it.key;}
+  const u=run('ug'),p=run('pg'); if(!u||!p) return (u||p||{}).key||null;
+  const bare=x=>x.replace(DEGREE_RE,'').replace(/\s+/g,' ').trim();
+  if(bare(p.norm)===bare(n)&&bare(u.norm)!==bare(n)) return p.key;
+  return u.key;
+}
 
 /* Course choices saved against an older course list (e.g. "accounting-and-finance" before the list used the
    full Gecko names, "accounting-and-finance-bsc-hons") are moved onto the matching course in the current list. */
@@ -776,10 +801,10 @@ function upgradeCourseKeys(st){
     const sp=b.split&&b.split.course; if(!sp||!Array.isArray(sp.variants)) return;
     sp.variants.forEach(v=>{
       if(!Array.isArray(v.targets)) return;
-      if(!C) C=computeCourses(st.level==='ug'?st.settings.ugCourses:st.settings.pgCourses);
+      if(!C) C=coursesFor(st.level,st.settings);
       if(v.targets.every(k=>C.byKey[k])) return;
       const out=[];
-      if(!Co) Co=computeCourses(st.level==='ug'?st.settings.pgCourses:st.settings.ugCourses);
+      if(!Co) Co=st.level==='both'?{byKey:{}}:computeCourses(st.level==='ug'?st.settings.pgCourses:st.settings.ugCourses);
       v.targets.forEach(k=>{const n=(!C.byKey[k]&&Co.byKey[k])?k:(upgradeCourseKey(k,C)||k);if(!out.includes(n))out.push(n);});
       v.targets=out;
     });
@@ -939,7 +964,7 @@ let state=null;
 state=load('leb.current')||example('pg');
 state.settings=withDefaults(state.settings);
 
-const comp=()=>computeCourses(state.level==='ug'?state.settings.ugCourses:state.settings.pgCourses);
+const comp=()=>coursesFor(state.level,state.settings);
 const domGroups=()=>parseDom(state.settings.domicile);
 
 /* ---------------- Rendering email HTML ---------------- */
@@ -1108,18 +1133,33 @@ function generate(){
   const C=comp(); const G=domGroups();
   if(needCourse){
     L.push(`{%- comment -%} ===== Course matching: one keyword rule per course, checked in this order ===== {%- endcomment -%}`);
-    L.push(`{%- capture raw_course -%}{{- ${FIELDS[state.level]} | strip -}}{%- endcapture -%}`);
-    if(state.level==='pg'&&state.settings.pgIntl){
-      L.push(`{%- if raw_course == blank -%}{%- capture raw_course -%}{{- contact.course_of_interest_pgt_international | strip -}}{%- endcapture -%}{%- endif -%}`);
+    const both=state.level==='both';
+    const intl=`{%- if raw_course == blank -%}{%- capture raw_course -%}{{- contact.course_of_interest_pgt_international | strip -}}{%- endcapture -%}{%- endif -%}`;
+    if(both){
+      L.push(`{%- comment -%} UG and PG courses: the UG course field is used if it has a value, otherwise the PG one {%- endcomment -%}`);
+      L.push(`{%- capture course_level -%}ug{%- endcapture -%}`);
+      L.push(`{%- capture raw_course -%}{{- ${FIELDS.ug} | strip -}}{%- endcapture -%}`);
+      L.push(`{%- if raw_course == blank -%}{%- capture course_level -%}pg{%- endcapture -%}{%- capture raw_course -%}{{- ${FIELDS.pg} | strip -}}{%- endcapture -%}{%- endif -%}`);
+      if(state.settings.pgIntl) L.push(intl);
+    } else {
+      L.push(`{%- capture raw_course -%}{{- ${FIELDS[state.level]} | strip -}}{%- endcapture -%}`);
+      if(state.level==='pg'&&state.settings.pgIntl) L.push(intl);
     }
     L.push(`{%- capture course -%}{{- raw_course | downcase | replace: '&', 'and' | replace: '–', '-' | replace: '—', '-' -}}{%- endcapture -%}`);
     L.push(`{%- capture course_key -%}other{%- endcapture -%}`);
-    C.order.forEach((i,n)=>{
-      const it=C.items[i];
-      const cond=it.kws.map(k=>`course contains '${k}'`).join(' and ');
-      L.push(`{%- ${n===0?'if':'elsif'} ${cond} -%}{%- capture course_key -%}${it.key}{%- endcapture -%}{%- comment -%} ${cleanComment(it.name)} {%- endcomment -%}`);
-    });
-    if(C.order.length) L.push(`{%- endif -%}`);
+    const chain=idx=>{
+      idx.forEach((i,n)=>{
+        const it=C.items[i];
+        const cond=it.kws.map(k=>`course contains '${k}'`).join(' and ');
+        L.push(`{%- ${n===0?'if':'elsif'} ${cond} -%}{%- capture course_key -%}${it.key}{%- endcapture -%}{%- comment -%} ${cleanComment(it.name)} {%- endcomment -%}`);
+      });
+      if(idx.length) L.push(`{%- endif -%}`);
+    };
+    if(both){
+      L.push(`{%- if course_level == 'ug' -%}`);chain(C.order.filter(i=>C.items[i].lvl==='ug'));
+      L.push(`{%- else -%}`);chain(C.order.filter(i=>C.items[i].lvl==='pg'));
+      L.push(`{%- endif -%}`);
+    } else chain(C.order);
     L.push('');
   }
   if(needDom){
@@ -1299,10 +1339,11 @@ function viewerKeys(){
   const C=comp(),G=domGroups();
   const ckey=classifyCourse(viewer.course,C), dkey=classifyDom(viewer.dom,G);
   const fv=Object.assign({},viewer.fields,{domicile:viewer.dom,full_name:viewer.name});
-  if(state.level==='ug')fv.course_of_interest_ug=viewer.course;else fv.course_of_interest_pgt=viewer.course;
+  const lvOf=state.level==='both'?((C.byKey[ckey]||{}).lvl||'ug'):state.level;
+  if(lvOf==='ug')fv.course_of_interest_ug=viewer.course;else fv.course_of_interest_pgt=viewer.course;
   return {ckey,dkey,fv,C,G};
 }
-function otherLevelCourse(k){const o=state.level==='ug'?'pg':'ug';const C=computeCourses(o==='ug'?state.settings.ugCourses:state.settings.pgCourses);return C.byKey[k]?{level:o.toUpperCase(),name:C.byKey[k].name}:null;}
+function otherLevelCourse(k){if(state.level==='both')return null;const o=state.level==='ug'?'pg':'ug';const C=computeCourses(o==='ug'?state.settings.ugCourses:state.settings.pgCourses);return C.byKey[k]?{level:o.toUpperCase(),name:C.byKey[k].name}:null;}
 function shortCourse(n){return String(n||'').replace(/\s+(MSc|MBA|MProf|BSc|BA|LLB|BEng|MEng)(\s*\(Hons\))?$/i,'').trim();}
 function fillTestSelectors(){
   const C=comp();
@@ -1678,8 +1719,8 @@ function collectChecks(){
       if(!v.targets.length) add('warn',`${t}, variation ${vi+1}: no ${b.mode==='course'?'courses':'regions'} chosen, so it's left out of the code.`);
       const orphan=v.targets.filter(k=>!valid.has(k));
       const otherLv=b.mode==='course'?orphan.map(otherLevelCourse).filter(Boolean):[];
-      if(otherLv.length) add('bad',`${t}, variation ${vi+1}: ${otherLv.map(o=>esc(o.name)).join(', ')} ${otherLv.length>1?'are':'is a'} ${otherLv[0].level} course${otherLv.length>1?'s':''}, but this is a ${state.level.toUpperCase()} email, so ${otherLv.length>1?'they':'it'} won't match anyone. Use the UG/PG switch at the top, or re-pick the courses.`);
-      if(orphan.length>otherLv.length) add('bad',`${t}, variation ${vi+1}: ${orphan.length-otherLv.length} target(s) aren't in the current ${b.mode==='course'?(state.level.toUpperCase()+' course'):'region'} list (${orphan.filter(k=>!(b.mode==='course'&&otherLevelCourse(k))).map(esc).join(', ')}). They are ignored.`);
+      if(otherLv.length) add('bad',`${t}, variation ${vi+1}: ${otherLv.map(o=>esc(o.name)).join(', ')} ${otherLv.length>1?'are':'is a'} ${otherLv[0].level} course${otherLv.length>1?'s':''}, but this is a ${LEVEL_NAME[state.level]} email, so ${otherLv.length>1?'they':'it'} won't match anyone. Use the UG/PG switch at the top, or re-pick the courses.`);
+      if(orphan.length>otherLv.length) add('bad',`${t}, variation ${vi+1}: ${orphan.length-otherLv.length} target(s) aren't in the current ${b.mode==='course'?(LEVEL_NAME[state.level]+' course'):'region'} list (${orphan.filter(k=>!(b.mode==='course'&&otherLevelCourse(k))).map(esc).join(', ')}). They are ignored.`);
       if(!renderBlockHTML(b.type,v.content,{liquid:true})) add('warn',`${t}, variation ${vi+1}: content is empty.`);
     });
     const used=new Set(sp.variants.flatMap(v=>v.targets));
@@ -1727,7 +1768,7 @@ function refresh(now){
     if(typeof SEQ!=='undefined'&&SEQ){seqSync();renderSeqBar();}
     const code=generate();
     $('#code').innerHTML=highlight(code);
-    $('#codeMeta').textContent=`${code.split('\n').length} lines · branches on ${FIELDS[state.level]}`;
+    $('#codeMeta').textContent=`${code.split('\n').length} lines · branches on ${state.level==='both'?FIELDS.ug+' (or '+FIELDS.pg+' if blank)':FIELDS[state.level]}`;
     renderCanvas(); runChecks(); updViewerTxt();
   };
   if(now) run(); else rt=setTimeout(run,200);
@@ -1849,7 +1890,7 @@ function targetChips(b,v){
   return h('div',{class:'chips'},v.targets.map(k=>{
     const name=b.mode==='course'?(C.byKey[k]&&C.byKey[k].name):((G.find(g=>g.key===k)||{}).name);
     const ot=!name&&b.mode==='course'?otherLevelCourse(k):null;
-    return h('span',{class:'chip'+(name?'':' orphan'),title:name?'':ot?`This is a ${ot.level} course, so it won't match anyone in a ${state.level.toUpperCase()} email`:'Not in the current list'},name||(ot?`${ot.name} (${ot.level} course)`:k));
+    return h('span',{class:'chip'+(name?'':' orphan'),title:name?'':ot?`This is a ${ot.level} course, so it won't match anyone in a ${LEVEL_NAME[state.level]} email`:'Not in the current list'},name||(ot?`${ot.name} (${ot.level} course)`:k));
   }));
 }
 function matchChips(v){
@@ -1918,14 +1959,16 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelect
 
 /* Settings */
 function renderKwTable(text){
-  const C=computeCourses(text);
+  const C=state.level==='both'?comp():computeCourses(text);
   const rows=C.order.map((i,n)=>{const it=C.items[i];const bad=C.issues.some(x=>x.startsWith(`“${it.name}”`));
     return `<tr><td>${n+1}</td><td>${esc(it.name)}${it.hidden?' <small style="color:var(--ink3)">(hidden – not offered in pickers)</small>':''}</td><td>${it.kws.map(k=>`<code>${esc(k)}</code>`).join(' + ')}${it.override?' <small>(yours)</small>':''}</td><td>${bad?'<span style="color:var(--bad)">✕</span>':'✓'}</td></tr>`;}).join('');
   $('#kwTable').innerHTML=(C.issues.length?`<div class="ck bad" style="margin-bottom:8px">${C.issues.join('<br>')}</div>`:'')+`<table class="kw"><tr><th>#</th><th>Course</th><th>Matched by</th><th></th></tr>${rows}</table>`;
 }
 $('#btnSettings').addEventListener('click',()=>{
-  $('#setCourseTitle').textContent=(state.level==='ug'?'Undergraduate':'Postgraduate taught')+' courses ('+FIELDS[state.level].replace('contact.','')+')';
-  $('#setCourses').value=state.level==='ug'?state.settings.ugCourses:state.settings.pgCourses;
+  const both=state.level==='both';
+  $('#setCourseTitle').textContent=both?'UG and PG courses (switch the email to UG or PG to edit a list)':(state.level==='ug'?'Undergraduate':'Postgraduate taught')+' courses ('+FIELDS[state.level].replace('contact.','')+')';
+  $('#setCourses').value=both?state.settings.ugCourses.trim()+'\n'+state.settings.pgCourses.trim():state.level==='ug'?state.settings.ugCourses:state.settings.pgCourses;
+  $('#setCourses').readOnly=both;
   $('#setDom').value=state.settings.domicile;
   $('#setLinks').value=state.settings.links||'';$('#setSnips').value=state.settings.snippets||'';
   $('#setUtmSource').value=state.settings.utmSource||'';$('#setUtmMedium').value=state.settings.utmMedium||'';$('#setUtmDomains').value=state.settings.utmDomains||'';
@@ -1936,9 +1979,9 @@ $('#btnSettings').addEventListener('click',()=>{
   openModal('#settingsModal');
 });
 $('#setCourses').addEventListener('input',e=>renderKwTable(e.target.value));
-$('#setReset').addEventListener('click',()=>{$('#setCourses').value=state.level==='ug'?DEFAULT_UG:DEFAULT_PG;$('#setDom').value=DEFAULT_DOM;$('#setLinks').value=DEFAULT_LINKS;$('#setSnips').value=DEFAULT_SNIPPETS;renderKwTable($('#setCourses').value);});
+$('#setReset').addEventListener('click',()=>{if(state.level!=='both')$('#setCourses').value=state.level==='ug'?DEFAULT_UG:DEFAULT_PG;$('#setDom').value=DEFAULT_DOM;$('#setLinks').value=DEFAULT_LINKS;$('#setSnips').value=DEFAULT_SNIPPETS;renderKwTable($('#setCourses').value);});
 $('#setSave').addEventListener('click',()=>{
-  if(state.level==='ug')state.settings.ugCourses=$('#setCourses').value;else state.settings.pgCourses=$('#setCourses').value;
+  if(state.level==='ug')state.settings.ugCourses=$('#setCourses').value;else if(state.level==='pg')state.settings.pgCourses=$('#setCourses').value;
   state.settings.domicile=$('#setDom').value;
   Object.assign(state.settings,{links:$('#setLinks').value,snippets:$('#setSnips').value,utmSource:$('#setUtmSource').value.trim()||'gecko',utmMedium:$('#setUtmMedium').value.trim()||'email',utmDomains:$('#setUtmDomains').value.trim(),pgIntl:$('#setPgIntl').checked,emailWidth:parseInt($('#setEmailWidth').value,10)||700,emailPadding:parseInt($('#setEmailPadding').value,10)||0});
   if(DB) saveTeamSettings(); else if(TEAM_LISTS) store('leb.localLists',1);
@@ -1978,7 +2021,7 @@ async function renderTeam(){
     const who=(names[d.updatedBy]&&names[d.updatedBy].name)||'';
     const nameEl=h('span',{class:'n'});nameEl.textContent=d.name+(d.id===state.teamId?'  (open now)':'');
     el.appendChild(h('div',{class:'lib-item'},nameEl,
-      h('span',{class:'d'},(d.level||'').toUpperCase()+' · '+(d.updatedAt?new Date(d.updatedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'')+(who?' · '+who:'')),
+      h('span',{class:'d'},(LEVEL_NAME[d.level]||'')+' · '+(d.updatedAt?new Date(d.updatedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'')+(who?' · '+who:'')),
       h('button',{class:'small-btn primary',onclick:()=>{const em=clone(d.email||{});if(!Array.isArray(em.blocks)){toast("Couldn't open that email");return;}adoptEmail(em);state.teamId=d.id;viewer.course='';fillTestSelectors();renderBuilder();closeModal($('#libModal'));toast('Opened “'+d.name+'”');}},'Open'),
       teamCan?confirmBtn('Delete for everyone',async()=>{try{await DB.collection('emails').doc(d.id).delete();if(state.teamId===d.id)delete state.teamId;}catch(e){toast("Couldn't delete");}},'danger'):null));
   });
@@ -2023,7 +2066,7 @@ function renderLib(){
   keys.forEach(k=>{
     const it=lib[k];
     el.appendChild(h('div',{class:'lib-item'},
-      h('span',{class:'n'},k),h('span',{class:'d'},(it.data.level||'').toUpperCase()+' · '+new Date(it.saved).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})),
+      h('span',{class:'n'},k),h('span',{class:'d'},(LEVEL_NAME[it.data.level]||'')+' · '+new Date(it.saved).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})),
       h('button',{class:'small-btn primary',onclick:()=>{adoptEmail(clone(it.data));fillTestSelectors();renderBuilder();closeModal($('#libModal'));toast('Opened “'+k+'”');}},'Open'),
       confirmBtn('Delete',()=>{const l=libGet();delete l[k];store('leb.library',l);renderLib();},'danger')
     ));
@@ -2199,7 +2242,7 @@ function importLiquid(src){
   if(best<2) container=doc.body;
   let els=[...container.children].filter(e=>!/^(style|meta|title|script|head)$/i.test(e.tagName));
   // 4. scenarios
-  const C=computeCourses(level==='ug'?state.settings.ugCourses:state.settings.pgCourses);
+  const C=coursesFor(level,state.settings);
   const G=parseDom(state.settings.domicile);
   const scen=[];
   const branchOf=(info,value)=>{const env=Object.assign({},defaults);env[info.v]=value;for(let k=0;k<info.branches.length;k++){if(evalCond(info.branches[k].cond,env))return k;}return -1;};
@@ -2429,13 +2472,13 @@ function mxMap(){
   const isDom=vals.length&&vals.filter(v=>domTargetsFor(v,G).length).length>=vals.length*0.6;
   MX.mode=isDom?'domicile':'course';
   const lvl=$('#mxLevel').value;
-  const C=computeCourses(lvl==='ug'?state.settings.ugCourses:state.settings.pgCourses);
+  const C=coursesFor(lvl,state.settings);
   const unmatched=isDom?vals.filter(v=>!domTargetsFor(v,G).length):vals.filter(v=>!classifyCourse(v,C));
-  $('#mxSummary').innerHTML=`${vals.length} rows · branching by <b>${isDom?'domicile':'course'}</b>`+(unmatched.length?` · <span style="color:var(--warn)">${unmatched.length} row(s) don't match your ${isDom?'regions':lvl.toUpperCase()+' course list'}: ${unmatched.slice(0,6).map(esc).join(', ')}${unmatched.length>6?'…':''}</span>`:' · all rows matched');
+  $('#mxSummary').innerHTML=`${vals.length} rows · branching by <b>${isDom?'domicile':'course'}</b>`+(unmatched.length?` · <span style="color:var(--warn)">${unmatched.length} row(s) don't match your ${isDom?'regions':LEVEL_NAME[lvl]+' course list'}: ${unmatched.slice(0,6).map(esc).join(', ')}${unmatched.length>6?'…':''}</span>`:' · all rows matched');
 }
 function mxImport(opts){
   const ai=+$('#mxAud').value; const lvl=$('#mxLevel').value;
-  const C=computeCourses(lvl==='ug'?state.settings.ugCourses:state.settings.pgCourses);
+  const C=coursesFor(lvl,state.settings);
   const G=parseDom(state.settings.domicile);
   const report=[];
   // columns -> units
@@ -2504,14 +2547,13 @@ $('#mxFile').addEventListener('change',async e=>{
   try{MX={wb:XLSX.read(buf,{type:'array'}),fileName:f.name.replace(/\.(xlsx|xlsm|xls)$/i,'').replace(/[_]+/g,' ').trim()};}catch(x){$('#mxStatus').textContent="That file couldn't be read as a spreadsheet.";return;}
   const sh=$('#mxSheet');sh.innerHTML='';
   MX.wb.SheetNames.filter(n=>!/format|key|readme|instruction/i.test(n)).forEach(n=>sh.appendChild(h('option',{value:n},n)));
-  $('#mxStatus').textContent='';$('#mxBody').hidden=false;$('#mxHeader').value='';mxRender();
+  $('#mxStatus').textContent='';$('#mxBody').hidden=false;$('#mxHeader').value='';mxRender();mxAutoBoth();
 });
-$('#mxSheet').addEventListener('change',()=>{$('#mxHeader').value='';mxRender();});
+$('#mxSheet').addEventListener('change',()=>{$('#mxHeader').value='';mxRender();mxAutoBoth();});
 $('#mxHeader').addEventListener('change',mxRender);
 $('#mxAud').addEventListener('change',mxMap);
 $('#mxLevel').addEventListener('change',()=>MX&&mxMap());
-async function mxImportAll(){
-  if(!MX||!MX.wb){toast('Choose a matrix file first');return;}
+function mxCollectAll(){
   const sheets=[...$('#mxSheet').options].map(o=>o.value);
   const emails=[],lines=[];const userLevel=$('#mxLevel').value;
   for(const sh of sheets){
@@ -2519,12 +2561,9 @@ async function mxImportAll(){
     // UG or PG for this tab: whichever course list matches more of its rows
     let lvlNote='';
     if(MX.mode==='course'){
-      const ai=+$('#mxAud').value;const vals=MX.rows.slice(MX.hr).map(r=>String(r[ai]||'').replace(/\uFEFF/g,'').trim()).filter(Boolean);
-      const score=lv=>{const C=computeCourses(lv==='ug'?state.settings.ugCourses:state.settings.pgCourses);return vals.filter(v=>{const k=classifyCourse(v,C);return k&&norm(C.byKey[k].name).replace(/\s+(msc|mba|mprof|bsc|ba|llb)$/,'')===norm(v).replace(/\s+(msc|mba|mprof|bsc|ba|llb)$/,'');}).length+vals.filter(v=>classifyCourse(v,C)).length/1000;};
-      const hint=/\bpg|postgrad|msc|master/i.test(sh)?'pg':/\bug|undergrad/i.test(sh)?'ug':null;
-      const su=score('ug'),sp=score('pg');
-      const lv=su===sp?(hint||userLevel):(sp>su?'pg':'ug');
-      $('#mxLevel').value=lv;lvlNote=` · ${lv.toUpperCase()} courses`;
+      const vals=mxTabVals();
+      const lv=mxDetectLevel(vals,sh,userLevel);
+      $('#mxLevel').value=lv;lvlNote=` · ${LEVEL_NAME[lv]} courses`;
     }
     let r=null;try{r=mxImport({collect:true});}catch(e){console.error(e);}
     $('#mxLevel').value=userLevel;
@@ -2533,6 +2572,27 @@ async function mxImportAll(){
     emails.push(r.email);
     lines.push(`<b>${emails.length}. ${esc(sh)}</b>: ${r.rows} rows${lvlNote}, ${r.email.blocks.length} blocks${r.unmatched.length?` · ${r.unmatched.length} row(s) didn't match: ${r.unmatched.map(esc).join(', ')}`:''}`);
   }
+  return {emails,lines};
+}
+// UG, PG or UG + PG for a tab of course rows
+function mxDetectLevel(vals,sh,userLevel){
+      const score=lv=>{const C=computeCourses(lv==='ug'?state.settings.ugCourses:state.settings.pgCourses);return vals.filter(v=>{const k=classifyCourse(v,C);return k&&norm(C.byKey[k].name).replace(/\s+(msc|mba|mprof|bsc|ba|llb)$/,'')===norm(v).replace(/\s+(msc|mba|mprof|bsc|ba|llb)$/,'');}).length+vals.filter(v=>classifyCourse(v,C)).length/1000;};
+      const hint=/\bpg|postgrad|msc|master/i.test(sh)?'pg':/\bug|undergrad/i.test(sh)?'ug':null;
+      const su=score('ug'),sp=score('pg');
+      // a tab with clear UG rows and clear PG rows is a UG + PG email
+      const Cu=computeCourses(state.settings.ugCourses),Cp=computeCourses(state.settings.pgCourses);
+      const bare=x=>norm(x).replace(DEGREE_RE,'').replace(/\s+/g,' ').trim();
+      const inU=new Set(Cu.items.map(i=>bare(i.name))),inP=new Set(Cp.items.map(i=>bare(i.name)));
+      const uOnly=vals.filter(v=>inU.has(bare(v))&&!inP.has(bare(v))).length,pOnly=vals.filter(v=>inP.has(bare(v))&&!inU.has(bare(v))).length;
+      const mixed=(uOnly>=2&&pOnly>=2)||(userLevel==='both'&&uOnly>=1&&pOnly>=1);
+      return mixed?'both':su===sp?(hint||userLevel):(sp>su?'pg':'ug');
+}
+function mxTabVals(){const ai=+$('#mxAud').value;return MX.rows.slice(MX.hr).map(r=>String(r[ai]||'').replace(/\uFEFF/g,'').trim()).filter(Boolean);}
+// one tab with both UG and PG courses: switch the import to UG + PG
+function mxAutoBoth(){if(MX&&MX.rows&&MX.mode==='course'&&$('#mxLevel').value!=='both'&&mxDetectLevel(mxTabVals(),$('#mxSheet').value,$('#mxLevel').value)==='both'){$('#mxLevel').value='both';mxMap();}}
+async function mxImportAll(){
+  if(!MX||!MX.wb){toast('Choose a matrix file first');return;}
+  const {emails,lines}=mxCollectAll();
   if(!emails.length){toast('None of the tabs could be imported');return;}
   if(SEQ)seqSync();
   const sq={id:uid(),name:MX.fileName||'Imported sequence',emails:emails.map(emailEntry),active:0,updated:Date.now()};
@@ -2751,6 +2811,21 @@ async function selfTest(){
     else{
       const eng=new Lq.Liquid();
       for(const [label,code] of codes){let err='';try{eng.parse(code);}catch(e){err=esc(String(e.message||e));}add('Liquid',`${label}: valid Liquid`,!err,err);}
+      // UG + PG in one email: each contact matched against their own list, including same-name courses
+      {
+        state=Object.assign(clone(saved),{level:'both',name:'Both test',blocks:[newBlock('text','Intro',{text:'Hello'})]});
+        state.settings=withDefaults(clone(saved.settings));
+        const C=comp(),ug=C.live.find(i=>i.lvl==='ug'&&/^computer games technology/i.test(i.name)),pg=C.live.find(i=>i.lvl==='pg'&&/^computer games technology/i.test(i.name));
+        const b=state.blocks[0];b.mode='course';const sp=ensureSplit(b,'course');
+        sp.variants=[{targets:[ug.key],content:{text:'UG GAMES'}},{targets:[pg.key],content:{text:'PG GAMES'}}];sp.fallback={hide:false,content:{text:'EVERYONE ELSE'}};
+        const code=generate();let out={};
+        try{for(const [k,c] of Object.entries({ug:{course_of_interest_ug:ug.name},pg:{course_of_interest_pgt:pg.name},none:{}}))out[k]=await eng.parseAndRender(code,{contact:c});}catch(e){out.err=String(e.message||e);}
+        add('UG + PG emails','A UG contact gets the UG version, a PG contact the PG version, and no course gets “Everyone else”',/UG GAMES/.test(out.ug||'')&&!/PG GAMES/.test(out.ug||'')&&/PG GAMES/.test(out.pg||'')&&/EVERYONE ELSE/.test(out.none||''),esc(out.err||''));
+        const r=importLiquid(code);
+        add('UG + PG emails','Copied code re-opens as a UG + PG email',r.exact&&r.email.level==='both');
+        add('UG + PG emails','Matrix rows find the right list (Computer Games Technology MSc → PG, Psychology → UG)',classifyCourse('Computer Games Technology MSc',C)===pg.key&&classifyCourse('Computer Games Technology BSc (Hons)',C)===ug.key&&(C.byKey[classifyCourse('Psychology',C)]||{}).lvl==='ug'&&classifyCourse('Cyber Law and Ethics',C)===(C.live.find(i=>/^cyber law/i.test(i.name))||{}).key);
+        state=clone(saved);
+      }
       // 4. real templates: import, regenerate, render both for every audience
       const fixtures=[['pg1','PG Email 1 (course branching)','course'],['pg2','PG Email 2 (domicile branching)','domicile']];
       for(const [f,label,kind] of fixtures){
@@ -2953,7 +3028,9 @@ $('#emailName').addEventListener('input',e=>{state.name=e.target.value;updUtmHin
 document.querySelectorAll('#levelSeg button').forEach(b=>b.addEventListener('click',()=>{
   if(state.level===b.dataset.l)return;
   state.level=b.dataset.l;viewer.course='';fillTestSelectors();renderAll();
-  if(state.blocks.some(x=>x.mode==='course'&&ensureSplit(x,'course').variants.some(v=>v.targets.length)))toast(`Switched to ${b.dataset.l.toUpperCase()}. This email's course versions were picked from the ${b.dataset.l==='ug'?'PG':'UG'} list, so they won't match anyone now. Switch back, or re-pick the courses.`,6000);
+  const had=state.blocks.some(x=>x.mode==='course'&&ensureSplit(x,'course').variants.some(v=>v.targets.some(k=>!comp().byKey[k])));
+  if(had)toast(`Switched to ${LEVEL_NAME[b.dataset.l]}. Some course versions were picked from another list, so they won't match anyone now. Switch back, or re-pick those courses.`,6000);
+  else if(b.dataset.l==='both')toast('UG + PG: the email uses the UG course field, or the PG one if that’s blank',4000);
 }));
 $('#btnChecks').addEventListener('click',()=>openDrawer('checks'));
 $('#btnCode').addEventListener('click',()=>openDrawer('code'));
@@ -3028,7 +3105,7 @@ refresh(true);
 $('#appVersion').textContent='v'+APP_VERSION;
 $('#setDownload').addEventListener('click',()=>{
   const st=clone(state.settings);
-  if(state.level==='ug')st.ugCourses=$('#setCourses').value;else st.pgCourses=$('#setCourses').value;
+  if(state.level==='ug')st.ugCourses=$('#setCourses').value;else if(state.level==='pg')st.pgCourses=$('#setCourses').value;
   Object.assign(st,{domicile:$('#setDom').value,links:$('#setLinks').value,snippets:$('#setSnips').value,utmSource:$('#setUtmSource').value.trim()||'gecko',utmMedium:$('#setUtmMedium').value.trim()||'email',utmDomains:$('#setUtmDomains').value.trim(),pgIntl:$('#setPgIntl').checked,emailWidth:parseInt($('#setEmailWidth').value,10)||700,emailPadding:parseInt($('#setEmailPadding').value,10)||0});
   download('team-lists.json',JSON.stringify({updated:new Date().toISOString().slice(0,10),settings:st},null,2)+'\n');
 });
