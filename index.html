@@ -48,6 +48,7 @@ svg{display:block}
 .lvl{display:inline-flex;background:#f1f2f4;border-radius:9px;padding:3px}
 .lvl button{border:0;background:transparent;border-radius:7px;padding:3px 11px;font-weight:600;font-size:13px;color:var(--ink3)}
 .lvl button.on{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
+.lvlsel{border:0;background:#f1f2f4;border-radius:9px;padding:5px 8px;font-weight:600;font-size:13px;color:var(--ink2);margin-left:6px}
 .viewer-pill{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);background:#fff;border-radius:999px;padding:5px 12px 5px 8px;max-width:460px;min-width:0}
 .viewer-pill:hover{border-color:var(--accent-d)}
 .viewer-pill .eye{width:22px;height:22px;border-radius:50%;background:var(--accent-bg);display:grid;place-items:center;color:var(--accent-ink);flex:none}
@@ -283,6 +284,7 @@ table.kw th{color:var(--ink3);font-weight:600}
   <div class="logo" title="Liquid Email Builder"><i></i></div>
   <input class="name" id="emailName" placeholder="Untitled email" aria-label="Email name">
   <div class="lvl" id="levelSeg" title="Which course field this email branches on"><button data-l="ug">UG</button><button data-l="pg">PG</button><button data-l="both" title="Some contacts have a UG course, some a PG course">UG + PG</button></div>
+  <select id="pgFirst" class="lvlsel" title="Which PG course field to read first. The other one is used if the first doesn't match a course."><option value="pgt">PGT field first</option><option value="intl">PGT International first</option></select>
   <div class="spacer"></div>
   <button class="viewer-pill" id="viewerBtn" title="Preview the email as a different contact">
     <span class="eye"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
@@ -557,7 +559,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.10.1';
+const APP_VERSION='1.11.0';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -1146,9 +1148,11 @@ function generate(){
     };
     // PG: try the main PGT field; if it doesn't match a course (empty, or holding Gecko's hidden characters), try PGT International
     const pgChain=idx=>{
-      read(FIELDS.pg); chain(idx);
-      L.push(`{%- if course_key == 'other' -%}{%- comment -%} No match in the PGT field, so try the PGT International field {%- endcomment -%}`);
-      read(INTL); chain(idx);
+      const intlFirst=state.pgFirst==='intl';
+      const [f1,f2]=intlFirst?[INTL,FIELDS.pg]:[FIELDS.pg,INTL];
+      read(f1); chain(idx);
+      L.push(`{%- if course_key == 'other' -%}{%- comment -%} No match in the ${intlFirst?'PGT International':'PGT'} field, so try the ${intlFirst?'PGT':'PGT International'} field {%- endcomment -%}`);
+      read(f2); chain(idx);
       L.push(`{%- endif -%}`);
     };
     L.push(`{%- capture course_key -%}other{%- endcapture -%}`);
@@ -1651,6 +1655,7 @@ function renderAll(){
   syncDatalist();
   $('#emailName').value=state.name||'';
   document.querySelectorAll('#levelSeg button').forEach(x=>x.classList.toggle('on',x.dataset.l===state.level));
+  {const pf=$('#pgFirst');if(pf){pf.hidden=state.level==='ug';pf.value=state.pgFirst==='intl'?'intl':'pgt';}}
   if(sel.id&&!selBlock()) sel={id:null,ver:null};
   renderCanvas(); renderInspector(); updViewerTxt();
   refresh();
@@ -2837,7 +2842,10 @@ async function selfTest(){
           {const civ=C.items.find(i=>/^civil engineering/i.test(i.name));const o=await eng.parseAndRender(code,{contact:{course_of_interest_ug:'Psychology with Development and Education BSc (Hons)',course_of_interest_pgt:'\u2014',course_of_interest_pgt_international:civ.name}});if(!o.includes('KEY='+civ.key+'<'))bad.push('UG filled, PGT showing a dash, International Civil Engineering');}
           if(/blank/.test(code.replace(/\{%-? comment[\s\S]*?endcomment -?%\}/g,'')))bad.push('code still relies on blank');
           for(const junk of ['\u200b','\u00a0','\ufeff','Please select']){const o=await eng.parseAndRender(code,{contact:{course_of_interest_pgt:junk,course_of_interest_pgt_international:C.items[2].name}});if(!o.includes('KEY='+C.items[2].key+'<'))bad.push('main field holding '+JSON.stringify(junk));}}catch(e){bad.push(String(e.message||e));}
-        add('Liquid','PG emails match every course from the PGT International field when the main PGT field is empty or holds hidden characters',!bad.length,esc(bad.join(', ')));
+        state.pgFirst='intl';const code2=generate();delete state.pgFirst;
+        try{const o=await eng.parseAndRender(code2,{contact:{course_of_interest_pgt:C.items[0].name,course_of_interest_pgt_international:C.items[1].name}});if(!o.includes('KEY='+C.items[1].key+'<'))bad.push('International first');
+          const o2=await eng.parseAndRender(code2,{contact:{course_of_interest_pgt:C.items[0].name}});if(!o2.includes('KEY='+C.items[0].key+'<'))bad.push('International first, falling back to PGT');}catch(e){bad.push(String(e.message||e));}
+        add('Liquid','PG emails match every course from the PGT International field when the main PGT field is empty or holds hidden characters, and “PGT International first” reads that field first',!bad.length,esc(bad.join(', ')));
         state=clone(saved);
       }
       // UG + PG in one email: each contact matched against their own list, including same-name courses
@@ -3054,12 +3062,13 @@ function seqDownloadAll(){
 
 /* ---------------- Top-level wiring (new UI) ---------------- */
 $('#emailName').addEventListener('input',e=>{state.name=e.target.value;updUtmHint();refresh();});
+$('#pgFirst').addEventListener('change',e=>{if(e.target.value==='intl')state.pgFirst='intl';else delete state.pgFirst;renderAll();toast(e.target.value==='intl'?'Reads PGT International first, then PGT':'Reads PGT first, then PGT International',3000);});
 document.querySelectorAll('#levelSeg button').forEach(b=>b.addEventListener('click',()=>{
   if(state.level===b.dataset.l)return;
   state.level=b.dataset.l;viewer.course='';fillTestSelectors();renderAll();
   const had=state.blocks.some(x=>x.mode==='course'&&ensureSplit(x,'course').variants.some(v=>v.targets.some(k=>!comp().byKey[k])));
   if(had)toast(`Switched to ${LEVEL_NAME[b.dataset.l]}. Some course versions were picked from another list, so they won't match anyone now. Switch back, or re-pick those courses.`,6000);
-  else if(b.dataset.l==='both')toast('UG + PG: the email uses the UG course field, or the PG one if that’s blank',4000);
+  else if(b.dataset.l==='both')toast('UG + PG: the email tries the UG course field first, then the PG fields',4000);
 }));
 $('#btnChecks').addEventListener('click',()=>openDrawer('checks'));
 $('#btnCode').addEventListener('click',()=>openDrawer('code'));
