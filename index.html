@@ -557,7 +557,7 @@ table.kw th{color:var(--ink3);font-weight:600}
 'use strict';
 
 /* ---------------- Defaults ---------------- */
-const APP_VERSION='1.7.1';
+const APP_VERSION='1.7.2';
 const DEFAULT_PG = `Accounting and Finance (CIMA Gateway) MSc
 Applied Artificial Intelligence & User Experience MSc
 Biomedical Sciences MSc
@@ -697,7 +697,7 @@ function h(tag, attrs, ...kids){
   for(const c of kids.flat()){ if(c==null||c===false) continue; el.appendChild(typeof c==='string'?document.createTextNode(c):c); }
   return el;
 }
-function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),1800);}
+function toast(msg,ms){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),ms||1800);}
 function copyText(text, okMsg){
   const fallback=()=>{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy');}catch(e){}ta.remove();toast(ok?okMsg:'Copy failed. Select the text and press Ctrl+C');};
   try{ navigator.clipboard.writeText(text).then(()=>toast(okMsg),fallback); }catch(e){ fallback(); }
@@ -771,7 +771,7 @@ function upgradeCourseKey(key,C){
 }
 function upgradeCourseKeys(st){
   if(!st||!Array.isArray(st.blocks)) return;
-  let C=null;
+  let C=null,Co=null;
   st.blocks.forEach(b=>{
     const sp=b.split&&b.split.course; if(!sp||!Array.isArray(sp.variants)) return;
     sp.variants.forEach(v=>{
@@ -779,7 +779,8 @@ function upgradeCourseKeys(st){
       if(!C) C=computeCourses(st.level==='ug'?st.settings.ugCourses:st.settings.pgCourses);
       if(v.targets.every(k=>C.byKey[k])) return;
       const out=[];
-      v.targets.forEach(k=>{const n=upgradeCourseKey(k,C)||k;if(!out.includes(n))out.push(n);});
+      if(!Co) Co=computeCourses(st.level==='ug'?st.settings.pgCourses:st.settings.ugCourses);
+      v.targets.forEach(k=>{const n=(!C.byKey[k]&&Co.byKey[k])?k:(upgradeCourseKey(k,C)||k);if(!out.includes(n))out.push(n);});
       v.targets=out;
     });
   });
@@ -1301,6 +1302,7 @@ function viewerKeys(){
   if(state.level==='ug')fv.course_of_interest_ug=viewer.course;else fv.course_of_interest_pgt=viewer.course;
   return {ckey,dkey,fv,C,G};
 }
+function otherLevelCourse(k){const o=state.level==='ug'?'pg':'ug';const C=computeCourses(o==='ug'?state.settings.ugCourses:state.settings.pgCourses);return C.byKey[k]?{level:o.toUpperCase(),name:C.byKey[k].name}:null;}
 function shortCourse(n){return String(n||'').replace(/\s+(MSc|MBA|MProf|BSc|BA|LLB|BEng|MEng)(\s*\(Hons\))?$/i,'').trim();}
 function fillTestSelectors(){
   const C=comp();
@@ -1373,7 +1375,7 @@ function versionLabel(b,v){
   if(!v) return 'Everyone else';
   if(b.mode==='field'){const w=matchWords(v.match);return w.length?'“'+w.join(' ')+'”':'New version';}
   if(!v.targets.length) return 'New version';
-  if(b.mode==='course'){const C=comp();const f=C.byKey[v.targets[0]];const n=f?shortCourse(f.name):v.targets[0];return v.targets.length>1?`${n} +${v.targets.length-1}`:n;}
+  if(b.mode==='course'){const C=comp();const f=C.byKey[v.targets[0]];const ot=f?null:otherLevelCourse(v.targets[0]);const n=f?shortCourse(f.name):ot?`${shortCourse(ot.name)} (${ot.level})`:v.targets[0];return v.targets.length>1?`${n} +${v.targets.length-1}`:n;}
   const G=domGroups();return v.targets.map(k=>((G.find(g=>g.key===k)||{}).name||k).replace(/\s*\(.*\)$/,'').replace('Rest of UK','rUK').replace('Republic of Ireland','ROI')).join(' + ');
 }
 
@@ -1675,7 +1677,9 @@ function collectChecks(){
     sp.variants.forEach((v,vi)=>{
       if(!v.targets.length) add('warn',`${t}, variation ${vi+1}: no ${b.mode==='course'?'courses':'regions'} chosen, so it's left out of the code.`);
       const orphan=v.targets.filter(k=>!valid.has(k));
-      if(orphan.length) add('bad',`${t}, variation ${vi+1}: ${orphan.length} target(s) aren't in the current ${b.mode==='course'?(state.level.toUpperCase()+' course'):'region'} list (${orphan.map(esc).join(', ')}). They are ignored.`);
+      const otherLv=b.mode==='course'?orphan.map(otherLevelCourse).filter(Boolean):[];
+      if(otherLv.length) add('bad',`${t}, variation ${vi+1}: ${otherLv.map(o=>esc(o.name)).join(', ')} ${otherLv.length>1?'are':'is a'} ${otherLv[0].level} course${otherLv.length>1?'s':''}, but this is a ${state.level.toUpperCase()} email, so ${otherLv.length>1?'they':'it'} won't match anyone. Use the UG/PG switch at the top, or re-pick the courses.`);
+      if(orphan.length>otherLv.length) add('bad',`${t}, variation ${vi+1}: ${orphan.length-otherLv.length} target(s) aren't in the current ${b.mode==='course'?(state.level.toUpperCase()+' course'):'region'} list (${orphan.filter(k=>!(b.mode==='course'&&otherLevelCourse(k))).map(esc).join(', ')}). They are ignored.`);
       if(!renderBlockHTML(b.type,v.content,{liquid:true})) add('warn',`${t}, variation ${vi+1}: content is empty.`);
     });
     const used=new Set(sp.variants.flatMap(v=>v.targets));
@@ -1844,7 +1848,8 @@ function targetChips(b,v){
   if(!v.targets.length) return h('div',{class:'chips'},h('span',{class:'chip none'},b.mode==='course'?'No courses chosen':'No regions chosen'));
   return h('div',{class:'chips'},v.targets.map(k=>{
     const name=b.mode==='course'?(C.byKey[k]&&C.byKey[k].name):((G.find(g=>g.key===k)||{}).name);
-    return h('span',{class:'chip'+(name?'':' orphan'),title:name?'':'Not in the current list'},name||k);
+    const ot=!name&&b.mode==='course'?otherLevelCourse(k):null;
+    return h('span',{class:'chip'+(name?'':' orphan'),title:name?'':ot?`This is a ${ot.level} course, so it won't match anyone in a ${state.level.toUpperCase()} email`:'Not in the current list'},name||(ot?`${ot.name} (${ot.level} course)`:k));
   }));
 }
 function matchChips(v){
@@ -2692,6 +2697,16 @@ async function selfTest(){
         const filled=collectChecks().out.some(o=>o.includes(msg));
         state=keep2;
         add('Checks','Warns when course blocks are hidden for contacts with no matching course (and not once they have an “Everyone else” version)',hid&&!filled);
+        // a UG email switched to PG keeps its UG course choices, names them, and they aren't remapped onto look-alike PG courses
+        state=Object.assign(clone(saved),{level:'ug',blocks:[newBlock('text','Intro',{text:'Hello'})]});
+        const ub=state.blocks[0]; ub.mode='course'; const usp=ensureSplit(ub,'course');
+        const lawKey=comp().live.find(i=>/^law with criminology/i.test(i.name)).key;
+        usp.variants=[{targets:[lawKey],content:{text:'Law copy'}}];
+        state.level='pg'; const st2=clone(state); upgradeCourseKeys(st2);
+        const kept=st2.blocks[0].split.course.variants[0].targets[0]===lawKey;
+        const named=collectChecks().out.some(o=>/is a UG course, but this is a PG email/.test(o));
+        state=keep2;
+        add('Checks','UG courses left in a PG email are kept, named and flagged, not swapped for a similar PG course',kept&&named);
       }
     }
     {
@@ -2938,7 +2953,7 @@ $('#emailName').addEventListener('input',e=>{state.name=e.target.value;updUtmHin
 document.querySelectorAll('#levelSeg button').forEach(b=>b.addEventListener('click',()=>{
   if(state.level===b.dataset.l)return;
   state.level=b.dataset.l;viewer.course='';fillTestSelectors();renderAll();
-  if(state.blocks.some(x=>x.mode==='course'))toast('Switched to '+b.dataset.l.toUpperCase()+'. Re-pick courses for course versions');
+  if(state.blocks.some(x=>x.mode==='course'&&ensureSplit(x,'course').variants.some(v=>v.targets.length)))toast(`Switched to ${b.dataset.l.toUpperCase()}. This email's course versions were picked from the ${b.dataset.l==='ug'?'PG':'UG'} list, so they won't match anyone now. Switch back, or re-pick the courses.`,6000);
 }));
 $('#btnChecks').addEventListener('click',()=>openDrawer('checks'));
 $('#btnCode').addEventListener('click',()=>openDrawer('code'));
